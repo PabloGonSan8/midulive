@@ -109,7 +109,7 @@ fn stream_shortcut_starts_and_stops_the_broadcast(cx: &mut TestAppContext) {
     cx.update(|cx| {
         gpui_kit::init(cx);
         cx.set_reduce_motion(true);
-        cx.bind_keys([gpui_kit::KeyBinding::new("cmd-shift-s", super::ToggleStream, None)]);
+        cx.bind_keys([gpui_kit::KeyBinding::new(crate::ui::k("secondary-shift-s"), super::ToggleStream, None)]);
     });
     let (mut config, _) = config_with_box();
     config.video.width = 640;
@@ -135,9 +135,9 @@ fn stream_shortcut_starts_and_stops_the_broadcast(cx: &mut TestAppContext) {
     .unwrap();
 
     let mut cx = VisualTestContext::from_window(handle, cx);
-    cx.simulate_keystrokes("cmd-shift-s");
+    cx.simulate_keystrokes(crate::ui::k("secondary-shift-s"));
     main.read_with(&cx, |m, _| assert!(m.engine.is_streaming(), "⇧⌘S debe iniciar la transmisión"));
-    cx.simulate_keystrokes("cmd-shift-s");
+    cx.simulate_keystrokes(crate::ui::k("secondary-shift-s"));
     main.read_with(&cx, |m, _| assert!(!m.engine.is_streaming(), "⇧⌘S de nuevo la detiene"));
     main.update(&mut cx, |m, _| m.engine.shutdown());
 }
@@ -414,4 +414,36 @@ fn clicking_a_canvas_in_the_preview_edits_it(cx: &mut TestAppContext) {
     main.read_with(&cx, |m, _| assert_eq!(m.editing_canvas(), Canvas::Vertical));
     cx.simulate_click(horizontal.center(), Modifiers::default());
     main.read_with(&cx, |m, _| assert_eq!(m.editing_canvas(), Canvas::Main));
+}
+
+/// Ajustes → Grabación → «Elegir…» abre el selector de carpetas del sistema.
+#[gpui_kit::test]
+fn choose_button_in_recording_settings_opens_the_folder_picker(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        gpui_kit::init(cx);
+        cx.set_reduce_motion(true);
+    });
+    let (config, _) = config_with_box();
+    let options = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds { origin: point(px(0.), px(0.)), size: size(px(1320.), px(860.)) })),
+        ..WindowOptions::default()
+    };
+    let (handle, shell) = cx
+        .update(|cx| gpui_kit::open_window(options, cx, |window, cx| cx.new(|cx| Shell::new(config, window, cx))))
+        .expect("open window");
+    let main = shell.read_with(cx, |shell, _| shell.main().clone());
+    cx.update_window(handle, |_, window, cx| main.update(cx, |m, cx| super::settings::open_tab(m, 4, window, cx))).unwrap();
+    let mut cx = VisualTestContext::from_window(handle, cx);
+    for _ in 0..3 {
+        cx.update(|window, cx| {
+            window.refresh();
+            let _ = window.draw(cx);
+        });
+        cx.run_until_parked();
+    }
+    let button = cx.debug_bounds("browse-dir").expect("«Elegir…» está en pantalla");
+    cx.simulate_click(button.center(), Modifiers::default());
+    cx.run_until_parked();
+    assert!(cx.did_prompt_for_paths(), "el clic en «Elegir…» no abrió el selector");
+    main.update(&mut cx, |m, _| m.engine.shutdown());
 }

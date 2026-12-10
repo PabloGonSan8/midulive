@@ -365,8 +365,12 @@ fn save_png(frame: Option<crate::engine::sys::PixelBuffer>, path: &str) {
         eprintln!("sin frame para {path}");
         return;
     };
-    objc2::rc::autoreleasepool(|_| {
-        match platform::ci::write_png(&frame, path) {
+    crate::engine::sys::pool(|| {
+        #[cfg(windows)]
+        let saved = crate::engine::compositor::write_png(&frame, path);
+        #[cfg(target_os = "macos")]
+        let saved = platform::ci::write_png(&frame, path);
+        match saved {
             Ok(()) => println!("PNG {path}"),
             Err(e) => eprintln!("no se pudo guardar {path}: {e}"),
         }

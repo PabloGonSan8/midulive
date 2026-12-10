@@ -72,7 +72,14 @@ impl Machine for System {
         if !Path::new(path).is_file() {
             return None;
         }
-        objc2::rc::autoreleasepool(|_| {
+        #[cfg(windows)]
+        {
+            let ((w, h), rotation) = platform::media::Asset::open(path).video_geometry()?;
+            let (w, h) = if rotation % 180 == 90 { (h, w) } else { (w, h) };
+            return (w > 0.0 && h > 0.0).then_some((w as f32, h as f32));
+        }
+        #[cfg(target_os = "macos")]
+        crate::engine::sys::pool(|| {
             let (size, turn) = platform::av::Asset::open(path).video_geometry()?;
             // Vídeos grabados en vertical: la transformación gira 90°.
             let rotated = turn.b.abs() > 0.5 && turn.c.abs() > 0.5;
@@ -85,6 +92,15 @@ impl Machine for System {
     }
 }
 
+#[cfg(windows)]
+fn system_displays() -> Vec<ObsDisplay> {
+    platform::cg::monitors()
+        .into_iter()
+        .map(|m| ObsDisplay { id: m.id, uuid: platform::cg::display_uuid(m.id), pixels: (m.rect.2, m.rect.3) })
+        .collect()
+}
+
+#[cfg(target_os = "macos")]
 fn system_displays() -> Vec<ObsDisplay> {
     use objc2_core_graphics::{CGDisplayCopyDisplayMode, CGDisplayMode};
 
@@ -1152,6 +1168,14 @@ pub fn cli(args: &[String]) -> i32 {
 /// ¿Hay otra instancia de Midulive (la app, no esta orden) en marcha?
 fn app_running() -> bool {
     let own = std::process::id().to_string();
+    #[cfg(windows)]
+    return std::process::Command::new("tasklist")
+        .args(["/FI", "IMAGENAME eq midulive.exe", "/FO", "CSV", "/NH"])
+        .output()
+        // Cada línea: "midulive.exe","1234",…
+        .map(|out| String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| l.split(',').nth(1)).any(|pid| pid.trim_matches('"') != own))
+        .unwrap_or(false);
+    #[cfg(not(windows))]
     std::process::Command::new("pgrep")
         .args(["-x", "midulive"])
         .output()

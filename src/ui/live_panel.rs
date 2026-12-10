@@ -1247,9 +1247,9 @@ mod tests {
         let mut cx = VisualTestContext::from_window(handle, cx);
         let height = |cx: &mut VisualTestContext| cx.debug_bounds("chat-line-on-stream").unwrap().size.height;
         let normal = height(&mut cx);
-        cx.simulate_keystrokes("cmd-+ cmd-= cmd-+");
+        cx.simulate_keystrokes(crate::ui::k("secondary-+ secondary-= secondary-+"));
         assert!(height(&mut cx) > normal, "⌘+ agranda la letra");
-        cx.simulate_keystrokes("cmd-- cmd-- cmd--");
+        cx.simulate_keystrokes(crate::ui::k("secondary-- secondary-- secondary--"));
         assert_eq!(height(&mut cx), normal, "⌘- la reduce");
 
         // La X de la tarjeta, cuando el motor ya la ha colocado en el lienzo.

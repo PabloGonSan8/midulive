@@ -5,7 +5,7 @@
 
 use super::capture::{FrameSlot, MaskedSlot};
 use super::sys::{BufferPool, ColorMatrix, PixelBuffer};
-use objc2_core_video::{kCVPixelFormatType_32BGRA, kCVPixelFormatType_OneComponent8};
+use platform::cv::{FORMAT_BGRA as kCVPixelFormatType_32BGRA, FORMAT_GRAY8 as kCVPixelFormatType_OneComponent8};
 use platform::vision::PersonSegmenter;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -57,13 +57,17 @@ fn run(input: Arc<FrameSlot>, output: Arc<MaskedSlot>, stop: Arc<AtomicBool>, fa
         if !active.load(Ordering::Relaxed) {
             continue;
         }
-        objc2::rc::autoreleasepool(|_| {
-            let mask = match segmenter.segment(&frame.0) {
+        super::sys::pool(|| {
+            #[cfg(target_os = "macos")]
+            let result = segmenter.segment(&frame.0).map_err(|e| e.localizedDescription().to_string());
+            #[cfg(windows)]
+            let result = segmenter.segment(&frame);
+            let mask = match result {
                 Ok(mask) => mask,
                 Err(error) => {
                     if !warned {
                         warned = true;
-                        log::warn!("Vision no pudo segmentar el frame: {}", error.localizedDescription());
+                        log::warn!("No se pudo segmentar el frame: {error}");
                     }
                     return;
                 }
@@ -253,7 +257,7 @@ mod tests {
     /// La rejilla de luma da exactamente lo mismo que muestrear píxel a píxel.
     #[test]
     fn luma_grid_matches_per_pixel_sampling() {
-        use objc2_core_video::kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+        use platform::cv::FORMAT_NV12_VIDEO as kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
         let mut columns = LumaColumns::default();
         for format in [kCVPixelFormatType_32BGRA, kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange] {
             let (fw, fh) = (643, 361);

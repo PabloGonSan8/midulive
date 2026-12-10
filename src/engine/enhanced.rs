@@ -93,6 +93,9 @@ fn post_body(key: &str, canvases: &[CanvasInfo]) -> serde_json::Value {
     let cpu = sysctl_string("machdep.cpu.brand_string").unwrap_or_else(|| "Apple Silicon".into());
     let total = sysctl_u64("hw.memsize").unwrap_or(0);
     let free = sysctl_u64("vm.page_free_count").unwrap_or(0).saturating_mul(sysctl_u64("hw.pagesize").unwrap_or(16384));
+    #[cfg(windows)]
+    let (os_version_string, release) = (platform::process::os_version(), "windows");
+    #[cfg(target_os = "macos")]
     let (os_version_string, release) = objc2::rc::autoreleasepool(|_| {
         let info = objc2_foundation::NSProcessInfo::processInfo();
         let version = info.operatingSystemVersion();
@@ -122,25 +125,8 @@ fn post_body(key: &str, canvases: &[CanvasInfo]) -> serde_json::Value {
             },
             "memory": { "total": total, "free": free },
             "gaming_features": null,
-            "system": {
-                "version": os_version_string,
-                "name": "macOS",
-                "build": 0,
-                "release": release,
-                "revision": "",
-                "bits": 64,
-                "arm": cfg!(target_arch = "aarch64"),
-                "armEmulation": false,
-            },
-            // Apple Silicon: la GPU es la del SoC (vendor_id 0x106b es Apple).
-            "gpu": [{
-                "model": cpu,
-                "vendor_id": 0x106b,
-                "device_id": 0,
-                "dedicated_video_memory": 0,
-                "shared_system_memory": 0,
-                "driver_version": null,
-            }],
+            "system": system(&os_version_string, release),
+            "gpu": gpus(&cpu),
         },
         "preferences": {
             "maximum_aggregate_bitrate": null,
@@ -160,6 +146,66 @@ fn post_body(key: &str, canvases: &[CanvasInfo]) -> serde_json::Value {
             })).collect::<Vec<_>>(),
         },
     })
+}
+
+#[cfg(target_os = "macos")]
+fn system(version: &str, release: &str) -> serde_json::Value {
+    json!({
+        "version": version,
+        "name": "macOS",
+        "build": 0,
+        "release": release,
+        "revision": "",
+        "bits": 64,
+        "arm": cfg!(target_arch = "aarch64"),
+        "armEmulation": false,
+    })
+}
+
+#[cfg(windows)]
+fn system(version: &str, _release: &str) -> serde_json::Value {
+    let build = version.rsplit("build ").next().and_then(|b| b.trim_end_matches(')').parse::<u32>().ok()).unwrap_or(0);
+    json!({
+        "version": "10.0",
+        "name": "Windows",
+        "build": build,
+        "release": if build >= 22000 { "11" } else { "10" },
+        "revision": "",
+        "bits": 64,
+        "arm": cfg!(target_arch = "aarch64"),
+        "armEmulation": false,
+    })
+}
+
+/// Apple Silicon: la GPU es la del SoC (vendor_id 0x106b es Apple).
+#[cfg(target_os = "macos")]
+fn gpus(cpu: &str) -> serde_json::Value {
+    json!([{
+        "model": cpu,
+        "vendor_id": 0x106b,
+        "device_id": 0,
+        "dedicated_video_memory": 0,
+        "shared_system_memory": 0,
+        "driver_version": null,
+    }])
+}
+
+/// Twitch decide las calidades según la tarjeta gráfica (las NVIDIA primero).
+#[cfg(windows)]
+fn gpus(_cpu: &str) -> serde_json::Value {
+    let mut list = platform::process::gpus();
+    // La que codifica: NVIDIA si la hay, si no la primera.
+    list.sort_by_key(|g| g.vendor_id != 0x10de);
+    list.iter()
+        .map(|g| json!({
+            "model": g.name,
+            "vendor_id": g.vendor_id,
+            "device_id": g.device_id,
+            "dedicated_video_memory": g.dedicated_video_memory,
+            "shared_system_memory": g.shared_system_memory,
+            "driver_version": g.driver_version,
+        }))
+        .collect()
 }
 
 // ---------- Respuesta ----------

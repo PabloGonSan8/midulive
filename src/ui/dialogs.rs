@@ -97,8 +97,7 @@ pub fn add_source(m: &mut MainView, kind: NewSource, window: &mut Window, cx: &m
                 prompt: Some(tr("Añadir imagen", "Add image").into()),
             });
             cx.spawn(async move |this, cx| {
-                let Ok(Ok(Some(paths))) = paths.await else { return };
-                let Some(path) = paths.into_iter().next() else { return };
+                let Some(path) = crate::ui::first_path(paths).await else { return };
                 let name = path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or(tr("Imagen", "Image").into());
                 let kind = SourceKind::Image { path: path.to_string_lossy().to_string() };
                 this.update(cx, |m, cx| {
@@ -116,15 +115,21 @@ pub fn add_source(m: &mut MainView, kind: NewSource, window: &mut Window, cx: &m
                 prompt: Some(tr("Añadir vídeo", "Add video").into()),
             });
             cx.spawn_in(window, async move |this, cx| {
-                let Ok(Ok(Some(paths))) = paths.await else { return };
-                let Some(path) = paths.into_iter().next() else { return };
+                let Some(path) = crate::ui::first_path(paths).await else { return };
                 this.update_in(cx, |m, window, cx| {
                     if !is_supported_video(&path) {
                         window.push_notification(
-                            Notification::warning(tr(
-                                "macOS sólo reproduce MP4, MOV y M4V. Convierte el archivo a uno de esos formatos.",
-                                "macOS only plays MP4, MOV and M4V. Convert the file to one of those formats.",
-                            ))
+                            Notification::warning(if cfg!(windows) {
+                                tr(
+                                    "Windows sólo reproduce MP4, MOV, M4V, MKV, AVI y WMV. Convierte el archivo a uno de esos formatos.",
+                                    "Windows only plays MP4, MOV, M4V, MKV, AVI and WMV. Convert the file to one of those formats.",
+                                )
+                            } else {
+                                tr(
+                                    "macOS sólo reproduce MP4, MOV y M4V. Convierte el archivo a uno de esos formatos.",
+                                    "macOS only plays MP4, MOV and M4V. Convert the file to one of those formats.",
+                                )
+                            })
                             .title(tr("Formato de vídeo no compatible", "Unsupported video format")),
                             cx,
                         );
@@ -175,6 +180,7 @@ pub fn add_source(m: &mut MainView, kind: NewSource, window: &mut Window, cx: &m
 fn is_supported_video(path: &std::path::Path) -> bool {
     let ext = path.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
     matches!(ext.as_str(), "mp4" | "m4v" | "mov" | "qt" | "3gp" | "3g2")
+        || (cfg!(windows) && matches!(ext.as_str(), "mkv" | "avi" | "wmv"))
 }
 
 /// Una pantalla tal y como se ofrece para elegirla.

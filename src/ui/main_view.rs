@@ -325,7 +325,7 @@ impl MainView {
         if !self.probing.swap(true, std::sync::atomic::Ordering::AcqRel) {
             let (engine, slot, probing) = (self.engine.clone(), self.device_probe.clone(), self.probing.clone());
             cx.background_spawn(async move {
-                objc2::rc::autoreleasepool(|_| {
+                crate::engine::sys::pool(|| {
                     // Sigue al micro elegido cuando se enchufa y vuelve al predeterminado si se desenchufa.
                     engine.check_audio_devices();
                     *slot.lock() = Some((devices::list_microphones(), devices::default_microphone()));
@@ -1431,6 +1431,11 @@ impl MainView {
         if pages.is_empty() {
             return;
         }
+        // ponytail: en Windows, navegador por defecto (pestañas, no ventana nueva de Helium).
+        if cfg!(windows) {
+            pages.iter().for_each(|page| cx.open_url(page));
+            return;
+        }
         let mut open = std::process::Command::new("/usr/bin/open");
         // `-n`: con Helium ya abierto, `open` ignoraría los argumentos; Helium los pasa a su instancia.
         open.args(["-n", "-a", "Helium", "--args", "--new-window"]).args(pages);
@@ -1467,7 +1472,7 @@ impl MainView {
                 window.push_notification(
                     Notification::success(path.file_name().unwrap_or_default().to_string_lossy().to_string())
                         .title(tr("Grabación guardada", "Recording saved"))
-                        .on_click(move |_, _, cx| cx.reveal_path(&reveal)),
+                        .on_click(move |_, _, cx| crate::ui::reveal_path(&reveal, cx)),
                     cx,
                 );
             }
@@ -2111,7 +2116,7 @@ impl Render for TopBar {
                                     .ghost()
                                     .small()
                                     .icon(lucide("undo-2"))
-                                    .tooltip(tr("Deshacer (⌘Z)", "Undo (⌘Z)"))
+                                    .tooltip(crate::ui::keys_hint(tr("Deshacer (⌘Z)", "Undo (⌘Z)")))
                                     .disabled(!m.can_undo())
                                     .on_click(on(&main, |m, _: &ClickEvent, _, cx| m.undo(cx))),
                             )
@@ -2120,7 +2125,7 @@ impl Render for TopBar {
                                     .ghost()
                                     .small()
                                     .icon(lucide("redo-2"))
-                                    .tooltip(tr("Rehacer (⇧⌘Z)", "Redo (⇧⌘Z)"))
+                                    .tooltip(crate::ui::keys_hint(tr("Rehacer (⇧⌘Z)", "Redo (⇧⌘Z)")))
                                     .disabled(!m.can_redo())
                                     .on_click(on(&main, |m, _: &ClickEvent, _, cx| m.redo(cx))),
                             ),
@@ -2130,7 +2135,7 @@ impl Render for TopBar {
                             .ghost()
                             .small()
                             .icon(IconName::Settings)
-                            .tooltip(tr("Ajustes (⌘,)", "Settings (⌘,)"))
+                            .tooltip(crate::ui::keys_hint(tr("Ajustes (⌘,)", "Settings (⌘,)")))
                             .on_click(on(&main, |m, _: &ClickEvent, window, cx| settings::open(m, window, cx))),
                     )),
             )
@@ -2484,7 +2489,10 @@ impl Render for PreviewView {
                             move |_, rects, window, cx| {
                                 for (canvas, rect) in &rects {
                                     if let Some((_, frame)) = frames.iter().find(|(c, _)| c == canvas) {
+                                        #[cfg(target_os = "macos")]
                                         window.paint_surface(*rect, frame.0.clone());
+                                        #[cfg(windows)]
+                                        paint_preview(*canvas, *rect, frame, window);
                                     }
                                 }
                                 if rects.len() > 1 {
@@ -3199,7 +3207,7 @@ impl Dock {
                 )
                 .child(div().flex_1().min_w_0().truncate().text_sm().child(scene.name.clone()))
                 .when(self.scene_hints && ix < 9, |el| {
-                    el.child(div().text_xs().text_color(theme.muted_foreground).child(format!("⌘{}", ix + 1)))
+                    el.child(div().text_xs().text_color(theme.muted_foreground).child(crate::ui::keys_hint(&format!("⌘{}", ix + 1))))
                 })
                 .context_menu({
                     let weak = main.downgrade();
@@ -3509,14 +3517,25 @@ impl Dock {
                                             .text_color(palette::live())
                                             .child(tr("satura", "clipping"))
                                             .tooltip(|window, cx| {
-                                                Tooltip::new(tr(
+                                                #[cfg(target_os = "macos")]
+                                                let text = tr(
                                                     "La señal ya llega recortada del micrófono o de la interfaz. \
                                                      Baja su ganancia de entrada (o el volumen de entrada en \
                                                      Ajustes del Sistema → Sonido) hasta que deje de aparecer.",
                                                     "The signal is already clipped when it leaves the microphone \
                                                      or the interface. Lower its input gain (or the input volume \
                                                      in System Settings → Sound) until this goes away.",
-                                                ))
+                                                );
+                                                #[cfg(not(target_os = "macos"))]
+                                                let text = tr(
+                                                    "La señal ya llega recortada del micrófono o de la interfaz. \
+                                                     Baja su ganancia de entrada (o el volumen de entrada en \
+                                                     Configuración → Sistema → Sonido) hasta que deje de aparecer.",
+                                                    "The signal is already clipped when it leaves the microphone \
+                                                     or the interface. Lower its input gain (or the input volume \
+                                                     in Settings → System → Sound) until this goes away.",
+                                                );
+                                                Tooltip::new(text)
                                                 .build(window, cx)
                                             }),
                                     )
@@ -3582,8 +3601,8 @@ impl Dock {
                     .text_color(theme.muted_foreground)
                     .truncate()
                     .child(tr(
-                        "Todo lo que suena en el Mac (excepto Midulive)",
-                        "Everything playing on the Mac (except Midulive)",
+                        "Todo lo que suena en el equipo (excepto Midulive)",
+                        "Everything playing on this computer (except Midulive)",
                     ))
                     .into_any_element(),
                 audio.system_enabled,
@@ -4246,5 +4265,35 @@ impl Devices {
         } else {
             Self { shareable: devices::list_shareable(), cameras: Vec::new() }
         }
+    }
+}
+
+/// Pinta el preview de un lienzo. En Windows no hay superficies de vídeo en
+/// gpui: el frame (NV12) se convierte a una imagen BGRA, sólo cuando cambia.
+#[cfg(windows)]
+fn paint_preview(canvas: Canvas, rect: Bounds<Pixels>, frame: &crate::engine::sys::PixelBuffer, window: &mut Window) {
+    use std::sync::Arc;
+    thread_local! {
+        static SHOWN: std::cell::RefCell<Vec<(Canvas, usize, Arc<gpui::RenderImage>)>> = Default::default();
+    }
+    let image = SHOWN.with_borrow_mut(|shown| {
+        if let Some((_, id, image)) = shown.iter().find(|(c, ..)| *c == canvas)
+            && *id == frame.id()
+        {
+            return Some(image.clone());
+        }
+        let image = Arc::new(gpui::RenderImage::new([crate::engine::compositor::bgra_frame(frame)?]));
+        match shown.iter_mut().find(|(c, ..)| *c == canvas) {
+            Some(entry) => {
+                let old = std::mem::replace(&mut entry.2, image.clone());
+                entry.1 = frame.id();
+                let _ = window.drop_image(old);
+            }
+            None => shown.push((canvas, frame.id(), image.clone())),
+        }
+        Some(image)
+    });
+    if let Some(image) = image {
+        let _ = window.paint_image(rect, rect, Default::default(), image, 0, false);
     }
 }

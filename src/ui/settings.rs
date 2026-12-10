@@ -730,8 +730,8 @@ impl SettingsView {
                     .text_xs()
                     .text_color(theme.muted_foreground)
                     .child(tr(
-                        "Las claves se guardan sólo en este Mac (archivo con permisos 600).",
-                        "Keys are stored only on this Mac (file with 600 permissions).",
+                        "Las claves se guardan sólo en este equipo, en un archivo que sólo tú puedes leer.",
+                        "Keys are stored only on this computer, in a file only you can read.",
                     )),
             )
     }
@@ -1012,8 +1012,8 @@ impl SettingsView {
             .child(field(
                 tr("Audio del sistema", "System audio"),
                 Some(tr(
-                    "Captura lo que suena en el Mac (requiere el permiso de grabación de pantalla). El audio de Midulive se excluye.",
-                    "Captures what plays on the Mac (needs the screen recording permission). Midulive's own audio is left out.",
+                    "Captura lo que suena en el equipo (en macOS requiere el permiso de grabación de pantalla). El audio de Midulive se excluye.",
+                    "Captures what plays on this computer (on macOS it needs the screen recording permission). Midulive's own audio is left out.",
                 )),
                 Switch::new("system-enabled").checked(audio.system_enabled).on_change(on(main, |m, on: &bool, _, cx| {
                     m.config.audio.system_enabled = *on;
@@ -1030,6 +1030,7 @@ impl SettingsView {
         let codec = m.config.output.record_codec;
         let recording = m.stats.recording;
         let dir_state = self.record_dir.clone();
+        let picked_main = main.clone();
         let browse = Button::new("browse-dir").outline().small().label(tr("Elegir…", "Choose…")).on_click(cx.listener(
             move |_, _: &ClickEvent, window, cx| {
                 let paths = cx.prompt_for_paths(PathPromptOptions {
@@ -1039,23 +1040,21 @@ impl SettingsView {
                     prompt: Some(tr("Elegir carpeta", "Choose folder").into()),
                 });
                 let dir_state = dir_state.clone();
+                let main = picked_main.clone();
                 cx.spawn_in(window, async move |this, cx| {
-                    let Ok(Ok(Some(paths))) = paths.await else { return };
-                    let Some(dir) = paths.into_iter().next().map(|p| p.to_string_lossy().to_string()) else { return };
-                    this.update_in(cx, |this, window, cx| {
-                        dir_state.update(cx, |s, cx| s.set_value(dir.clone(), window, cx));
-                        this.main.update(cx, |m, cx| {
-                            m.config.output.record_dir = dir;
-                            m.settings_changed(cx);
-                        });
-                    })
-                    .ok();
+                    let Some(dir) = crate::ui::first_path(paths).await.map(|p| p.to_string_lossy().to_string()) else { return };
+                    // Se guarda aunque el diálogo de Ajustes ya se haya cerrado.
+                    main.update(cx, |m, cx| {
+                        m.config.output.record_dir = dir.clone();
+                        m.settings_changed(cx);
+                    });
+                    this.update_in(cx, |_, window, cx| dir_state.update(cx, |s, cx| s.set_value(dir, window, cx))).ok();
                 })
                 .detach();
             },
         ));
-        let reveal = Button::new("reveal-dir").ghost().small().icon(IconName::FolderOpen).tooltip(tr("Abrir en Finder", "Open in Finder")).on_click(
-            on(&main, |m, _: &ClickEvent, _, cx| cx.open_with_system(std::path::Path::new(&m.config.output.record_dir))),
+        let reveal = Button::new("reveal-dir").ghost().small().icon(IconName::FolderOpen).tooltip(if cfg!(windows) { tr("Abrir en el Explorador", "Open in Explorer") } else { tr("Abrir en Finder", "Open in Finder") }).on_click(
+            on(&main, |m, _: &ClickEvent, _, cx| crate::ui::open_folder(std::path::Path::new(&m.config.output.record_dir), cx)),
         );
         let app: &App = cx;
         let codec_name = match codec {
@@ -1092,7 +1091,7 @@ impl SettingsView {
             .child(field(
                 tr("Carpeta de grabaciones", "Recordings folder"),
                 None,
-                h_flex().gap_2().child(Input::new(&self.record_dir).small()).child(browse).child(reveal),
+                h_flex().gap_2().child(Input::new(&self.record_dir).small()).child(div().debug_selector(|| "browse-dir".into()).child(browse)).child(div().debug_selector(|| "reveal-dir".into()).child(reveal)),
                 app,
             ))
             .child(field(

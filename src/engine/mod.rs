@@ -1,18 +1,24 @@
 pub mod audio;
+#[cfg_attr(windows, path = "browser_win.rs")]
 pub mod browser;
 pub mod capture;
+#[cfg_attr(windows, path = "compositor_win.rs")]
 pub mod compositor;
 pub mod core;
+#[cfg_attr(windows, path = "devices_win.rs")]
 pub mod devices;
 pub mod enhanced;
 pub mod flv;
 pub mod gpu;
 pub mod media;
 pub mod output;
+#[cfg(windows)]
+mod paint;
 pub mod recorder;
 pub mod rtmp;
 pub mod segment;
 pub mod sys;
+#[cfg_attr(windows, path = "video_encoder_win.rs")]
 pub mod video_encoder;
 pub mod voice;
 
