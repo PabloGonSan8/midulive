@@ -380,3 +380,9 @@ impl BufferPool {
         Some(buf)
     }
 }
+
+/// Formatos de píxel con nombre común en todas las plataformas.
+pub const FORMAT_BGRA: u32 = kCVPixelFormatType_32BGRA;
+pub const FORMAT_NV12_VIDEO: u32 = objc2_core_video::kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange;
+pub const FORMAT_NV12_FULL: u32 = objc2_core_video::kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
+pub const FORMAT_GRAY8: u32 = objc2_core_video::kCVPixelFormatType_OneComponent8;

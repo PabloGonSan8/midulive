@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::config::{TwitchAlert, TwitchAlertEvent, TwitchAlertStyle};
+#[cfg(target_os = "macos")]
 use platform::consts::NSFontDescriptorSystemDesignMonospaced;
 use std::sync::Arc;
 use std::time::Instant;
@@ -200,7 +201,7 @@ fn alert_card(alert: &TwitchAlert, style: &TwitchAlertStyle, max_width: f32) -> 
     let circle_top = pad_y + ((header_h - avatar) / 2.0).round();
     let circle = CGRect::new(at(pad_x, circle_top, avatar), CGSize::new(avatar, avatar));
     fills.push(Fill { rect: circle, rgb: alert.color, alpha: 1.0, radius: avatar / 2.0 });
-    if let Some(image) = alert.avatar.as_deref().and_then(platform::cg::decode_image) {
+    if let Some(image) = alert.avatar.as_deref().and_then(decode_image) {
         images.push(CardImage { image, rect: circle, radius: avatar / 2.0 });
     } else if let Some(letter) = chat_initial(&alert.name).and_then(|c| text_block(&c, &initial_font, CHAT_BACKGROUND)) {
         let (lw, lh) = dims(&letter);

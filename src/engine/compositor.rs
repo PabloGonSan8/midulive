@@ -31,6 +31,10 @@ use objc2_core_video::{
 };
 use objc2_foundation::{NSAttributedString, NSString, ns_string};
 use platform::ci::ImageExt;
+// Las tarjetas del chat y de las alertas (compartidas con Windows) las usan así.
+use platform::cg::decode_image;
+#[cfg(test)]
+use platform::ci::write_png;
 use platform::consts::{
     NSFontDescriptorSystemDesignRounded, NSFontDescriptorSystemDesignSerif, NSFontWeightBlack, NSFontWeightBold,
     NSFontWeightMedium, NSFontWeightRegular, NSFontWeightSemibold,

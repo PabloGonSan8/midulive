@@ -3351,6 +3351,7 @@ dependencies = [
  "qoi",
  "ravif",
  "rayon",
+ "rgb",
  "tiff",
  "zune-core 0.5.3",
  "zune-jpeg 0.5.15",
@@ -3938,19 +3939,21 @@ dependencies = [
 
 [[package]]
 name = "midulive"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "arrayvec",
  "async-channel",
  "bytes",
  "chrono",
+ "cosmic-text",
  "crossbeam-channel",
  "dirs 7.0.0",
  "dispatch2",
  "getrandom 0.3.4",
  "gpui-kit",
  "gpui-pre",
+ "image",
  "log",
  "midulive-platform",
  "objc2 0.6.5",
@@ -3963,13 +3966,16 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-metal 0.3.2",
  "parking_lot 0.13.0",
+ "pollster 1.0.3",
  "rustix",
  "rustls",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "tempfile",
+ "tiny-skia",
  "webpki-roots",
+ "wgpu",
 ]
 
 [[package]]
@@ -3977,6 +3983,7 @@ name = "midulive-platform"
 version = "0.1.0"
 dependencies = [
  "block2 0.6.2",
+ "crossbeam-channel",
  "dispatch2",
  "libc",
  "log",
@@ -3998,6 +4005,8 @@ dependencies = [
  "objc2-video-toolbox",
  "objc2-vision",
  "objc2-web-kit",
+ "webview2-com",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -5374,6 +5383,12 @@ name = "pollster"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2f3a9f18d041e6d0e102a0a46750538147e5e8992d3b4873aaafee2520b00ce3"
+
+[[package]]
+name = "pollster"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e9b9cf600136f5b976fbc5727d58c26e1ecab8ee23088d44ef1c7af793550ab"
 
 [[package]]
 name = "polycool"
@@ -7833,6 +7848,40 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
 dependencies = [
  "rustls-pki-types",
+]
+
+[[package]]
+name = "webview2-com"
+version = "0.39.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3f89fca7a704cee10dcb3654c1dbb8941d1783132f1917358af75bec37a7d7e6"
+dependencies = [
+ "webview2-com-macros",
+ "webview2-com-sys",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+]
+
+[[package]]
+name = "webview2-com-macros"
+version = "0.8.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "67a921c1b6914c367b2b823cd4cde6f96beec77d30a939c8199bb377cf9b9b54"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
+name = "webview2-com-sys"
+version = "0.39.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b3a07132775117d6065853d9d1178157b8c90e228de47129d6bce2c7edebedfb"
+dependencies = [
+ "thiserror 2.0.21",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
 ]
 
 [[package]]

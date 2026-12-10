@@ -4,10 +4,26 @@
 
 use super::audio::{AudioInput, BLOCK_FRAMES, SAMPLE_RATE};
 use super::capture::FrameSlot;
+#[cfg(target_os = "macos")]
 use objc2::rc::autoreleasepool;
+#[cfg(target_os = "macos")]
 use objc2_core_media::CMSampleBuffer;
+#[cfg(target_os = "macos")]
 use platform::av::{Asset, Reader};
+#[cfg(target_os = "macos")]
 use platform::cm::{SampleBufferExt, seconds};
+#[cfg(windows)]
+use platform::media::{Asset, Reader, Sample as CMSampleBuffer};
+
+#[cfg(windows)]
+fn autoreleasepool<R>(f: impl FnOnce(()) -> R) -> R {
+    f(())
+}
+
+#[cfg(windows)]
+fn seconds(secs: f64) -> f64 {
+    secs
+}
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -220,7 +236,10 @@ fn open(asset: &Asset, start: Duration, with_video: bool) -> Option<Pass> {
 
 /// Segundos de presentación de una muestra (0 si no lo trae o está dañado).
 fn pts(sample: &CMSampleBuffer) -> Duration {
+    #[cfg(target_os = "macos")]
     let secs = seconds(sample.pts());
+    #[cfg(windows)]
+    let secs = seconds(sample.pts_secs());
     let valid = secs.is_finite() && (0.0..MAX_DURATION_SECS).contains(&secs);
     Duration::from_secs_f64(if valid { secs } else { 0.0 })
 }

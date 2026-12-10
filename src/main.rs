@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright © 2026 Miguel Ángel Durán (midudev). Additional terms under
 // section 7 of the license (attribution, trademarks): see NOTICE.md.
-//! Midulive: alternativa nativa a OBS para macOS. Todo el código `unsafe` (FFI con
+//! Midulive: alternativa nativa a OBS para macOS y Windows. Todo el código `unsafe` (FFI con
 //! los frameworks del sistema) vive en `crates/platform`, tras APIs seguras.
 #![forbid(unsafe_code)]
 
@@ -28,13 +28,15 @@ fn main() {
     // modo (`cargo run`, terminal), el proceso se reemplaza a sí mismo con ella
     // (`exec`, mismo PID): cambiar el entorno en marcha no es seguro, porque los
     // frameworks del sistema ya han creado hilos que podrían leerlo a la vez.
+    #[cfg(target_os = "macos")]
     if std::env::var_os("Malloc").is_none() {
         relaunch_with_env("Malloc", "1");
     }
     logging::init();
     log::info!(
-        "Midulive {} · macOS {} · {}",
+        "Midulive {} · {} {} · {}",
         env!("CARGO_PKG_VERSION"),
+        if cfg!(windows) { "Windows" } else { "macOS" },
         platform::process::sysctl_string("kern.osproductversion").unwrap_or_default(),
         platform::process::sysctl_string("machdep.cpu.brand_string").unwrap_or_default(),
     );
@@ -42,6 +44,11 @@ fn main() {
     if args.iter().any(|a| a == "--import-obs") {
         std::process::exit(obs_import::cli(&args));
     }
+    #[cfg(windows)]
+    if args.iter().any(|a| a == "--selftest") {
+        std::process::exit(selftest::run(&args));
+    }
+    #[cfg(target_os = "macos")]
     if args.iter().any(|a| a == "--selftest") {
         // La prueba corre en un hilo; el principal atiende el run loop como en la app real
         // (AVFoundation lo necesita para entregar muestras).
@@ -57,6 +64,7 @@ fn main() {
     ui::run();
 }
 
+#[cfg(target_os = "macos")]
 /// Reemplaza el proceso por el mismo ejecutable, con los mismos argumentos y
 /// `key=value` en el entorno. Sólo vuelve si no se pudo (y se sigue sin ella).
 fn relaunch_with_env(key: &str, value: &str) {

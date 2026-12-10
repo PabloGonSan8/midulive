@@ -7,8 +7,14 @@ use anyhow::{Result, anyhow, bail};
 use crossbeam_channel::{Receiver, Sender};
 use std::io::{ErrorKind, Read, Write};
 use std::ops::Range;
-use std::os::fd::AsFd;
+#[cfg(unix)]
+use std::os::fd::AsFd as AsSock;
+#[cfg(unix)]
 use std::os::unix::net::UnixStream;
+#[cfg(windows)]
+use std::net::TcpStream as UnixStream;
+#[cfg(windows)]
+use std::os::windows::io::AsRawSocket as AsSock;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -128,7 +134,7 @@ pub fn connect(client: Arc<Client>, login: String, events: async_channel::Sender
     let (outgoing, rx) = crossbeam_channel::bounded(32);
     let stop = Arc::new(AtomicBool::new(false));
     // Sin el par de sockets, el hilo se despierta cada `POLL` (como antes).
-    let pair = UnixStream::pair()
+    let pair = stream_pair()
         .and_then(|(a, b)| {
             a.set_nonblocking(true)?;
             b.set_nonblocking(true)?;
@@ -313,7 +319,34 @@ fn session(
 
 /// Espera a que `sock` tenga datos (o se cierre), a que se despierte el hilo o
 /// a que pase `timeout`. `true` sólo si hay algo que leer del socket.
-fn socket_ready(sock: &impl AsFd, wake: &UnixStream, waker: &Waker, timeout: Duration) -> bool {
+/// Dos sockets conectados entre sí (el despertador del hilo del chat).
+#[cfg(unix)]
+fn stream_pair() -> std::io::Result<(UnixStream, UnixStream)> {
+    UnixStream::pair()
+}
+
+/// En Windows no hay pares de sockets locales: una conexión TCP por loopback.
+#[cfg(windows)]
+fn stream_pair() -> std::io::Result<(UnixStream, UnixStream)> {
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
+    let a = UnixStream::connect(listener.local_addr()?)?;
+    let (b, _) = listener.accept()?;
+    a.set_nodelay(true)?;
+    Ok((a, b))
+}
+
+#[cfg(windows)]
+fn socket_ready(sock: &impl AsSock, wake: &UnixStream, waker: &Waker, timeout: Duration) -> bool {
+    let millis = timeout.as_millis().min(i32::MAX as u128 - 1) as i32 + 1;
+    let ready = platform::net::wait_readable(&[sock.as_raw_socket(), wake.as_raw_socket()], millis);
+    if ready[1] {
+        waker.drain();
+    }
+    ready[0]
+}
+
+#[cfg(unix)]
+fn socket_ready(sock: &impl AsSock, wake: &UnixStream, waker: &Waker, timeout: Duration) -> bool {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     let mut fds = [PollFd::new(sock, PollFlags::IN), PollFd::new(wake, PollFlags::IN)];
     // Se redondea hacia arriba al milisegundo (como antes): nunca antes de tiempo.
@@ -543,8 +576,8 @@ mod tests {
 
     #[test]
     fn idle_connection_sleeps_until_data_or_wake() {
-        let (mut server, sock) = UnixStream::pair().unwrap();
-        let (wake_tx, wake_rx) = UnixStream::pair().unwrap();
+        let (mut server, sock) = stream_pair().unwrap();
+        let (wake_tx, wake_rx) = stream_pair().unwrap();
         wake_tx.set_nonblocking(true).unwrap();
         wake_rx.set_nonblocking(true).unwrap();
         let (outgoing, _rx) = crossbeam_channel::bounded(2);

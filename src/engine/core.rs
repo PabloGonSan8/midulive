@@ -525,6 +525,8 @@ impl Engine {
     /// Crea el motor y arranca el hilo de composición. Devuelve también el canal
     /// que avisa a la UI de que hay un frame de preview nuevo.
     pub fn new(config: &Config) -> (Self, async_channel::Receiver<()>) {
+        // Antes de abrir ninguna captura: la primera ya sale sin los avisos.
+        super::devices::set_hide_notifications(config.hide_notifications);
         let (preview_tx, preview_rx) = async_channel::bounded(1);
         let vertical = config.vertical.enabled.then_some((config.vertical.width, config.vertical.height));
         let inner = Arc::new(Inner {
@@ -661,6 +663,12 @@ impl Engine {
         if let Some(source) = Arc::make_mut(&mut scene).sources.iter_mut().find(|s| s.id == id) {
             source.set_geometry(canvas, rect, crop);
         }
+    }
+
+    /// Oculta (o deja de ocultar) los avisos de macOS en las capturas de pantalla
+    /// y del audio del sistema. Las que están en marcha se reabren al momento.
+    pub fn set_hide_notifications(&self, on: bool) {
+        super::devices::set_hide_notifications(on);
     }
 
     pub fn set_transition(&self, transition: TransitionSettings) {
@@ -1725,6 +1733,12 @@ struct LiveActivity {
 }
 
 impl LiveActivity {
+    #[cfg(windows)]
+    fn start(keep_display: bool) -> Self {
+        Self { _activity: platform::process::Activity::begin(keep_display), keeps_display: keep_display }
+    }
+
+    #[cfg(target_os = "macos")]
     fn start(keep_display: bool) -> Self {
         use objc2_foundation::{NSActivityOptions, ns_string};
         let mut options = NSActivityOptions::UserInitiated | NSActivityOptions::LatencyCritical;
@@ -1747,7 +1761,7 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
         if !inner.running.load(Ordering::Relaxed) {
             return;
         }
-        if let Some(metal) = objc2::rc::autoreleasepool(|_| MetalResources::prepare()) {
+        if let Some(metal) = crate::engine::sys::pool(|| MetalResources::prepare()) {
             break metal;
         }
         *inner.renderer.lock() = Renderer::Failed;
@@ -1801,7 +1815,7 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
             || live_activity.as_ref().is_some_and(|a: &LiveActivity| a.keeps_display != keep_display)
         {
             // La nueva antes de soltar la anterior: el sistema no ve un hueco.
-            let next = objc2::rc::autoreleasepool(|_| any_live.then(|| LiveActivity::start(keep_display)));
+            let next = crate::engine::sys::pool(|| any_live.then(|| LiveActivity::start(keep_display)));
             live_activity = next;
         }
         let now_ns = super::sys::now_ns();
@@ -1923,7 +1937,7 @@ fn compositor_loop(weak: Weak<Inner>, adapt_tx: crossbeam_channel::Sender<()>) {
 
         // Sin este pool, los objetos autoliberados de CoreImage (y con ellos los
         // frames que referencian) se acumularían para siempre en este hilo.
-        objc2::rc::autoreleasepool(|_| {
+        crate::engine::sys::pool(|| {
             let wall_ms = crate::config::now_ms();
             enum Submitted {
                 None,
@@ -2276,7 +2290,7 @@ fn repeated_publications_release_native_sessions() {
 #[test]
 fn only_visible_inputs_and_completed_masks_invalidate_each_canvas() {
     use super::sys::{BufferPool, ColorMatrix};
-    use objc2_core_video::kCVPixelFormatType_32BGRA;
+    use platform::cv::FORMAT_BGRA as kCVPixelFormatType_32BGRA;
 
     let size = (1280, 720);
     let mut scene = Scene::new("Captura compartida");
@@ -2311,7 +2325,7 @@ fn only_visible_inputs_and_completed_masks_invalidate_each_canvas() {
 #[test]
 fn covered_capture_only_invalidates_on_resize_and_resumes_on_reveal() {
     use super::sys::{BufferPool, ColorMatrix};
-    use objc2_core_video::kCVPixelFormatType_32BGRA;
+    use platform::cv::FORMAT_BGRA as kCVPixelFormatType_32BGRA;
 
     let size = (128, 72);
     let mut scene = Scene::new("Cartela sobre vídeo");

@@ -266,25 +266,32 @@ fn apply_theme(cx: &mut App) {
     });
 }
 
+/// Atajo con la tecla de comando del sistema: ⌘ en macOS, Ctrl en Windows.
+/// (Este gpui no entiende `secondary-`.)
+/// ponytail: se filtra la cadena; los atajos se registran una vez al arrancar.
+pub(crate) fn k(keys: &str) -> &'static str {
+    keys.replace("secondary-", if cfg!(target_os = "macos") { "cmd-" } else { "ctrl-" }).leak()
+}
+
 fn bind_keys(cx: &mut App) {
     cx.bind_keys([
-        KeyBinding::new("cmd-q", Quit, None),
-        KeyBinding::new("cmd-,", OpenSettings, None),
-        KeyBinding::new("cmd-shift-s", ToggleStream, None),
-        KeyBinding::new("cmd-shift-r", ToggleRecord, None),
-        KeyBinding::new("cmd-1", Scene1, None),
-        KeyBinding::new("cmd-2", Scene2, None),
-        KeyBinding::new("cmd-3", Scene3, None),
-        KeyBinding::new("cmd-4", Scene4, None),
-        KeyBinding::new("cmd-5", Scene5, None),
-        KeyBinding::new("cmd-6", Scene6, None),
-        KeyBinding::new("cmd-7", Scene7, None),
-        KeyBinding::new("cmd-8", Scene8, None),
-        KeyBinding::new("cmd-9", Scene9, None),
+        KeyBinding::new(crate::ui::k("secondary-q"), Quit, None),
+        KeyBinding::new(crate::ui::k("secondary-,"), OpenSettings, None),
+        KeyBinding::new(crate::ui::k("secondary-shift-s"), ToggleStream, None),
+        KeyBinding::new(crate::ui::k("secondary-shift-r"), ToggleRecord, None),
+        KeyBinding::new(crate::ui::k("secondary-1"), Scene1, None),
+        KeyBinding::new(crate::ui::k("secondary-2"), Scene2, None),
+        KeyBinding::new(crate::ui::k("secondary-3"), Scene3, None),
+        KeyBinding::new(crate::ui::k("secondary-4"), Scene4, None),
+        KeyBinding::new(crate::ui::k("secondary-5"), Scene5, None),
+        KeyBinding::new(crate::ui::k("secondary-6"), Scene6, None),
+        KeyBinding::new(crate::ui::k("secondary-7"), Scene7, None),
+        KeyBinding::new(crate::ui::k("secondary-8"), Scene8, None),
+        KeyBinding::new(crate::ui::k("secondary-9"), Scene9, None),
         // En teclados donde «+» va con mayúsculas, ⌘= también agranda.
-        KeyBinding::new("cmd-+", ChatZoomIn, None),
-        KeyBinding::new("cmd-=", ChatZoomIn, None),
-        KeyBinding::new("cmd--", ChatZoomOut, None),
+        KeyBinding::new(crate::ui::k("secondary-+"), ChatZoomIn, None),
+        KeyBinding::new(crate::ui::k("secondary-="), ChatZoomIn, None),
+        KeyBinding::new(crate::ui::k("secondary--"), ChatZoomOut, None),
         KeyBinding::new("backspace", DeleteSelected, Some("Midulive")),
         KeyBinding::new("delete", DeleteSelected, Some("Midulive")),
         KeyBinding::new("left", NudgeLeft, Some("Midulive")),
@@ -293,11 +300,11 @@ fn bind_keys(cx: &mut App) {
         KeyBinding::new("down", NudgeDown, Some("Midulive")),
         // En el contexto de la ventana principal: dentro de un campo de texto
         // ganan los atajos propios del campo (deshacer texto, copiar texto).
-        KeyBinding::new("cmd-z", Undo, Some("Midulive")),
-        KeyBinding::new("cmd-shift-z", Redo, Some("Midulive")),
-        KeyBinding::new("cmd-y", Redo, Some("Midulive")),
-        KeyBinding::new("cmd-c", CopyItem, Some("Midulive")),
-        KeyBinding::new("cmd-v", PasteItem, Some("Midulive")),
+        KeyBinding::new(crate::ui::k("secondary-z"), Undo, Some("Midulive")),
+        KeyBinding::new(crate::ui::k("secondary-shift-z"), Redo, Some("Midulive")),
+        KeyBinding::new(crate::ui::k("secondary-y"), Redo, Some("Midulive")),
+        KeyBinding::new(crate::ui::k("secondary-c"), CopyItem, Some("Midulive")),
+        KeyBinding::new(crate::ui::k("secondary-v"), PasteItem, Some("Midulive")),
     ]);
 }
 
@@ -394,6 +401,65 @@ pub fn format_bytes(bytes: u64) -> String {
     const MB: f64 = 1024.0 * 1024.0;
     let b = bytes as f64;
     if b >= 1024.0 * MB { format!("{:.2} GB", b / (1024.0 * MB)) } else { format!("{:.1} MB", b / MB) }
+}
+
+/// Atajo escrito como en macOS («⇧⌘Z») a la forma de Windows («Ctrl+Shift+Z»).
+pub fn keys_hint(mac: &str) -> String {
+    if cfg!(target_os = "macos") { mac.into() } else { mac.replace("⇧⌘", "Ctrl+Shift+").replace('⌘', "Ctrl+") }
+}
+
+/// Espera al diálogo de abrir y da la ruta elegida; los errores van al log
+/// (antes se perdían en silencio y no había forma de saber por qué no iba).
+pub async fn first_path<E: std::fmt::Debug>(
+    rx: impl std::future::Future<Output = Result<anyhow::Result<Option<Vec<std::path::PathBuf>>>, E>>,
+) -> Option<std::path::PathBuf> {
+    match rx.await {
+        Ok(Ok(Some(paths))) => {
+            let path = paths.into_iter().next();
+            log::info!("Diálogo de archivos: {path:?}");
+            path
+        }
+        Ok(Ok(None)) => None,
+        Ok(Err(error)) => {
+            log::warn!("El diálogo de archivos falló: {error:#}");
+            None
+        }
+        Err(error) => {
+            log::warn!("El diálogo de archivos se canceló: {error:?}");
+            None
+        }
+    }
+}
+
+/// Muestra el archivo seleccionado en el Finder / Explorador.
+/// En Windows, `reveal_path` de GPUI llama a `SHOpenFolderAndSelectItems` desde
+/// un hilo sin COM inicializado y falla en silencio: se usa `explorer /select`.
+pub fn reveal_path(path: &std::path::Path, cx: &App) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        let _ = cx;
+        let path = path.to_string_lossy().replace('/', "\\");
+        // explorer no entiende las comillas que pone Rust alrededor de "/select,…".
+        if let Err(error) = std::process::Command::new("explorer").raw_arg(format!("/select,\"{path}\"")).spawn() {
+            log::warn!("No se pudo mostrar {path} en el Explorador: {error}");
+        }
+    }
+    #[cfg(not(windows))]
+    cx.reveal_path(path);
+}
+
+/// Abre una carpeta en el Finder / Explorador (mismo problema de COM que `reveal_path`).
+pub fn open_folder(path: &std::path::Path, cx: &App) {
+    #[cfg(windows)]
+    {
+        let _ = cx;
+        if let Err(error) = std::process::Command::new("explorer").arg(path).spawn() {
+            log::warn!("No se pudo abrir {} en el Explorador: {error}", path.display());
+        }
+    }
+    #[cfg(not(windows))]
+    cx.open_with_system(path);
 }
 
 /// Acepta "#RRGGBB", "RRGGBB" o "#RGB".

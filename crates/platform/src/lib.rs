@@ -15,28 +15,51 @@
 
 #![deny(unsafe_op_in_unsafe_fn)]
 
+#[cfg(target_os = "macos")]
 pub mod aac;
+#[cfg(target_os = "macos")]
 pub mod av;
+#[cfg(target_os = "macos")]
 pub mod capture;
+#[cfg(target_os = "macos")]
 pub mod cf;
+#[cfg(target_os = "macos")]
 pub mod cg;
+#[cfg(target_os = "macos")]
 pub mod ci;
+#[cfg(target_os = "macos")]
 pub mod cm;
+#[cfg(target_os = "macos")]
 pub mod consts;
+#[cfg(target_os = "macos")]
 pub mod cv;
+#[cfg(target_os = "macos")]
 pub mod input;
+#[cfg(target_os = "macos")]
 pub mod iokit;
+#[cfg(target_os = "macos")]
 pub mod metal;
+#[cfg(target_os = "macos")]
 pub mod process;
+#[cfg(target_os = "macos")]
 pub mod text;
+#[cfg(target_os = "macos")]
 pub mod vision;
+#[cfg(target_os = "macos")]
 pub mod vt;
+#[cfg(target_os = "macos")]
 pub mod web;
+
+#[cfg(windows)]
+mod win;
+#[cfg(windows)]
+pub use win::*;
 
 /// Ejecuta código de Rust llamado desde el sistema (callbacks, delegados,
 /// bloques) dentro de un `autoreleasepool`. Un pánico no puede atravesar marcos
 /// de C/Objective-C: si ocurre, el hook ya lo ha registrado en disco y se
 /// devuelve el valor de reserva sin tumbar la emisión.
+#[cfg(target_os = "macos")]
 pub(crate) fn from_system_or<R>(default: R, f: impl FnOnce() -> R) -> R {
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| objc2::rc::autoreleasepool(|_| f()))) {
         Ok(value) => value,
@@ -44,6 +67,7 @@ pub(crate) fn from_system_or<R>(default: R, f: impl FnOnce() -> R) -> R {
     }
 }
 
+#[cfg(target_os = "macos")]
 pub(crate) fn from_system(f: impl FnOnce()) {
     from_system_or((), f);
 }

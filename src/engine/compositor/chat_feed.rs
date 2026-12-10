@@ -8,8 +8,11 @@
 use super::*;
 use crate::config::{ChatBackground, ChatFeed, Platform};
 use crate::i18n::{is_english, tr};
+#[cfg(target_os = "macos")]
 use platform::cg::Bitmap;
+#[cfg(target_os = "macos")]
 use platform::consts::NSFontDescriptorSystemDesignMonospaced;
+#[cfg(target_os = "macos")]
 use dispatch2::{DispatchQoS, GlobalQueueIdentifier};
 use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 use std::sync::Arc;
@@ -373,7 +376,7 @@ impl Logos {
             Platform::YouTube => include_bytes!("../../../resources/platforms/youtube.png"),
             _ => return None,
         };
-        let logo = platform::cg::decode_image(file);
+        let logo = decode_image(file);
         self.0.push((platform, logo.clone()));
         logo
     }
@@ -544,7 +547,7 @@ mod tests {
         for (name, preset) in ChatFeed::PRESETS {
             let style = ChatFeed::default().with_preset(preset);
             let column = objc2::rc::autoreleasepool(|_| build(style.clone(), (538, 648), &[], false, None, Vec::new()));
-            platform::ci::write_png(column.buffer.as_ref().unwrap(), &format!("{dir}/{name}.png")).unwrap();
+            write_png(column.buffer.as_ref().unwrap(), &format!("{dir}/{name}.png")).unwrap();
         }
         let style = ChatFeed::default();
         let text = "Este es un mensaje de longitud normal para medir cuánto cuesta prepararlo";
